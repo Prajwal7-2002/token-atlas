@@ -154,3 +154,21 @@ def test_cli_export_csv(tmp_path):
     assert "inflation_index" in content
     assert "mock" in content
 
+
+def test_cli_missing_file_errors_cleanly(tmp_path):
+    missing = tmp_path / "does_not_exist.txt"
+    for cmd in ("compare", "route", "minify"):
+        res = runner.invoke(app, [cmd, "--file", str(missing)])
+        assert res.exit_code == 1
+        assert res.exception is None or isinstance(res.exception, SystemExit)
+        assert "File not found" in res.output
+
+
+def test_run_benchmark_does_not_mutate_language_codes():
+    from token_atlas.engine import run_benchmark
+
+    langs = ["de"]
+    run_benchmark(tokenizer_ids=["mock"], language_codes=langs, sample_limit=1)
+    assert langs == ["de"]
+
+

@@ -32,34 +32,43 @@ class MinificationResult(BaseModel):
 
 
 def compact_json_blocks(text: str) -> str:
-    """Find JSON objects/arrays within text and format them with zero redundant whitespace."""
-    # Matches top-level JSON objects or arrays spanning multiple lines
-    def _json_replacer(match: re.Match) -> str:
-        candidate = match.group(0)
+    """Compact embedded JSON objects and arrays within text without altering structure."""
+    decoder = json.JSONDecoder()
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+
+    while pos < n:
+        match = re.search(r"[\{\[]", text[pos:])
+        if not match:
+            out.append(text[pos:])
+            break
+        start = pos + match.start()
+        out.append(text[pos:start])
         try:
-            parsed = json.loads(candidate)
-            return json.dumps(parsed, separators=(",", ":"), ensure_ascii=False)
-        except Exception:
-            return candidate
+            parsed, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            out.append(text[start])
+            pos = start + 1
+            continue
+        if isinstance(parsed, (dict, list)):
+            out.append(json.dumps(parsed, separators=(",", ":"), ensure_ascii=False))
+            pos = end
+        else:
+            out.append(text[start])
+            pos = start + 1
 
-    # Match blocks starting with { or [ and ending with } or ] with multiple lines
-    pattern = r"(\{(?:[^{}]|(?R))*\}|\[(?:[^\[\]]|(?R))*\])"
-    # Fallback simpler regex for multiline json objects
-    simple_json_pattern = r"(?s)(\{[\s\S]*?\}|\[[\s\S]*?\])"
-    
-    # We replace matching multiline blocks if they are valid JSON
-    def _try_compact(s: str) -> str:
-        # Check if entire string or block is json
-        lines = s.split("\n")
-        if len(lines) > 2 and (s.strip().startswith("{") and s.strip().endswith("}")) or (s.strip().startswith("[") and s.strip().endswith("]")):
-            try:
-                parsed = json.loads(s.strip())
-                return json.dumps(parsed, separators=(",", ":"), ensure_ascii=False)
-            except Exception:
-                pass
-        return s
+    return "".join(out)
 
-    return _try_compact(text)
+
+def _minify_prose(segment: str, *, compact_json: bool, normalize_newlines: bool) -> str:
+    """Compress a non-fenced prose segment."""
+    if compact_json:
+        segment = compact_json_blocks(segment)
+    segment = "\n".join(line.rstrip() for line in segment.split("\n"))
+    if normalize_newlines:
+        segment = re.sub(r"\n{3,}", "\n\n", segment)
+    return segment
 
 
 def minify_prompt(
@@ -73,22 +82,15 @@ def minify_prompt(
     orig_chars = len(text)
     orig_bytes = len(text.encode("utf-8"))
 
-    processed = text
-
-    # 1. Optionally compact JSON blocks
-    if compact_json:
-        processed = compact_json_blocks(processed)
-
-    # 2. Strip trailing whitespace per line
-    lines = [line.rstrip() for line in processed.split("\n")]
-    processed = "\n".join(lines)
-
-    # 3. Collapse 3 or more consecutive newlines into 2 (standard paragraph break)
-    if normalize_newlines:
-        processed = re.sub(r"\n{3,}", "\n\n", processed)
-
-    # 4. Strip leading and trailing overall whitespace
-    processed = processed.strip()
+    # Preserve fenced triple-backtick code blocks while compressing surrounding prose
+    parts = re.split(r"(```[\s\S]*?```)", text)
+    processed_parts = [
+        part if i % 2 == 1 else _minify_prose(
+            part, compact_json=compact_json, normalize_newlines=normalize_newlines
+        )
+        for i, part in enumerate(parts)
+    ]
+    processed = "".join(processed_parts).strip()
 
     min_chars = len(processed)
     min_bytes = len(processed.encode("utf-8"))

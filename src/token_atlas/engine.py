@@ -51,7 +51,7 @@ def run_benchmark(
 ) -> BenchmarkReport:
     """Execute full cross-lingual benchmark across parallel sentences."""
     reg = registry or TokenizerRegistry()
-    langs = language_codes or list(SUPPORTED_LANGUAGES.keys())
+    langs = list(language_codes) if language_codes else list(SUPPORTED_LANGUAGES.keys())
     
     # Ensure English is always present as baseline
     if "en" not in langs:

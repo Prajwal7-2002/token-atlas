@@ -65,3 +65,37 @@ def test_cli_minify_command(tmp_path):
     assert out_file.exists()
     assert "\n\n\n" not in out_file.read_text(encoding="utf-8")
 
+
+def test_compact_embedded_json_and_ignore_non_json():
+    prompt = (
+        "Schema:\n"
+        "{\n"
+        '  "key": "value",\n'
+        '  "nested": {\n'
+        '    "items": [1, 2, 3]\n'
+        "  }\n"
+        "}\n"
+        "Keep placeholders like {user_id} and [optional] intact."
+    )
+    compacted = compact_json_blocks(prompt)
+    assert '{"key":"value","nested":{"items":[1,2,3]}}' in compacted
+    assert "{user_id}" in compacted
+    assert "[optional]" in compacted
+
+
+def test_minify_preserves_fenced_code_blocks_while_compressing_prose():
+    prompt = (
+        "Intro   \n\n\n\n"
+        "```python\n"
+        "def foo():   \n"
+        "\n\n\n"
+        "    return 1\n"
+        "```\n\n\n\n"
+        "Outro   "
+    )
+    res = minify_prompt(prompt, tokenizer_id="mock")
+    assert "```python\ndef foo():   \n\n\n\n    return 1\n```" in res.minified_text
+    assert "Intro\n\n```python" in res.minified_text
+    assert "```\n\nOutro" == res.minified_text[-len("```\n\nOutro"):]
+
+

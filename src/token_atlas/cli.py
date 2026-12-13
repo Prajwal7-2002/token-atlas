@@ -86,6 +86,19 @@ def list_languages():
     console.print(table)
 
 
+def _read_text_or_file(text: Optional[str], file: Optional[Path]) -> str:
+    """Resolve input from --file or --text, exiting cleanly on missing inputs."""
+    if file is not None:
+        if not file.exists():
+            console.print(f"[bold red]Error: File not found at {file}[/bold red]")
+            raise typer.Exit(1)
+        return file.read_text(encoding="utf-8")
+    if text is not None:
+        return text
+    console.print("[bold red]Error: Either --text or --file must be specified.[/bold red]")
+    raise typer.Exit(1)
+
+
 @app.command("compare")
 def compare_cmd(
     text: Optional[str] = typer.Option(None, "--text", "-t", help="Text to tokenize across models"),
@@ -94,16 +107,7 @@ def compare_cmd(
     language: str = typer.Option("en", "--language", "-l", help="Language code (e.g. en, ja, hi, de)"),
 ):
     """Compare how multiple tokenizers encode a single text string or file."""
-    if file is not None:
-        if not file.exists():
-            console.print(f"[bold red]Error: File not found at {file}[/bold red]")
-            raise typer.Exit(1)
-        raw_text = file.read_text(encoding="utf-8")
-    elif text is not None:
-        raw_text = text
-    else:
-        console.print("[bold red]Error: Either --text or --file must be specified.[/bold red]")
-        raise typer.Exit(1)
+    raw_text = _read_text_or_file(text, file)
 
     tids = [t.strip() for t in tokenizers.split(",") if t.strip()]
     comp = compare_single_text(raw_text, tids, language=language)
@@ -392,13 +396,9 @@ def route_cmd(
 ):
     """Recommend the optimal model/tokenizer based on language script and syntax inflation."""
     from token_atlas.router import recommend_model
-    if not text and not file:
-        console.print("[bold red]Error: Either --text or --file must be specified.[/bold red]")
-        raise typer.Exit(1)
-    if file:
-        text = file.read_text(encoding="utf-8")
+    resolved_text = _read_text_or_file(text, file)
 
-    rec = recommend_model(text, budget_tier=budget)
+    rec = recommend_model(resolved_text, budget_tier=budget)
     console.print(Panel(rec.explanation, title="[bold cyan]Tokenizer-Aware Model Routing Decision[/bold cyan]"))
 
     table = Table(title="[bold]Evaluated Candidate Models & Effective Costs[/bold]")
@@ -431,13 +431,9 @@ def minify_cmd(
 ):
     """Losslessly compress prompt whitespace and embedded JSON schemas to cut token tax."""
     from token_atlas.minify import minify_prompt
-    if not text and not file:
-        console.print("[bold red]Error: Either --text or --file must be specified.[/bold red]")
-        raise typer.Exit(1)
-    if file:
-        text = file.read_text(encoding="utf-8")
+    resolved_text = _read_text_or_file(text, file)
 
-    res = minify_prompt(text, tokenizer_id=tokenizer)
+    res = minify_prompt(resolved_text, tokenizer_id=tokenizer)
 
     console.print(Panel(
         f"Original: [cyan]{res.original_char_count}[/cyan] chars ([magenta]{res.original_tokens or '—'}[/magenta] tokens)\n"
